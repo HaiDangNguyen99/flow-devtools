@@ -17,6 +17,10 @@ const fs = require('fs');
 const path = require('path');
 const PORT = process.env.CDP_PORT || 9500;
 const [cmd, ...args] = process.argv.slice(2);
+// Mã thoát: 0 xong, 1 lỗi khác (Chrome, kết nối), 2 chặn vì tín dụng, 3 giao diện Flow khác dự kiến (sửa bộ chọn).
+// Mỗi lỗi ghi "da ton tin dung: khong" hoặc "co the" (chỉ khi lỗi xảy ra sau lúc đã bấm chuột hay phím).
+const loi = (ma, msg) => Object.assign(new Error(msg), { ma });
+let daBam = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const VIS = '(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=="hidden"})';
@@ -36,6 +40,7 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; wait[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
   const js = async (expr) => (await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true })).result?.result?.value;
   const mouse = async (x, y, press = true) => {
+    if (press) daBam = true;
     for (const type of press ? ['mouseMoved', 'mousePressed', 'mouseReleased'] : ['mouseMoved'])
       await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   };
@@ -55,6 +60,7 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
     console.log('da luu ' + args[0]);
   } else if (cmd === 'key') {
     const code = { Enter: 13, Escape: 27 }[args[0]] || 0;
+    daBam = true;
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: args[0], code: args[0], windowsVirtualKeyCode: code });
     console.log('da bam ' + args[0]);
   } else if (cmd === 'type') {
@@ -66,7 +72,8 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
   } else if (cmd === 'tap') {
     const q = args[0];
     const el = q.startsWith('/') && q.endsWith('/') ? byText('button,[role=button],[role=menuitem],[role=option],[role=tab]', q.slice(1, -1)) : `document.querySelector(${JSON.stringify(q)})`;
-    console.log((await tap(el)) ? 'da bam ' + q : 'LOI: khong thay ' + q);
+    if (!(await tap(el))) throw loi(3, 'khong thay ' + q);
+    console.log('da bam ' + q);
   } else if (cmd === 'status') {
     const st = await js(`(()=>{const t=document.body.innerText.normalize('NFC');const c=t.match(/([\\d.,]+)\\s*(tín dụng|AI credits|credits)/i);return {url:location.href,dangNhap:!/\\/about|accounts\\.google/.test(location.href),soDu:c?c[0]:null}})()`);
     console.log(st.dangNhap ? 'Da dang nhap: ' + st.url : 'CHUA dang nhap (dang o ' + st.url + '): tu dang nhap Google trong cua so Chrome nay');
@@ -75,8 +82,8 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
     const i = args.indexOf('--max-credits');
     const max = i >= 0 ? Number(args[i + 1]) : 0;
     const n = await js(`(()=>{const m=document.body.innerText.normalize('NFC').match(/tốn\\s*([\\d.,]+)\\s*tín dụng|([\\d.,]+)\\s*credits?\\b/i);return m?Number((m[1]||m[2]).replace(/[.,]/g,'')):null})()`);
-    if (n === null) { console.error('LOI: khong thay dong gia tin dung (mo bang chon model truoc). Sua video va Agent mode KHONG bao gia: dung lai, hoi nguoi dung.'); process.exit(2); }
-    if (n > max) { console.error(`LOI: Flow bao ${n} tin dung, vuot muc cho phep ${max}. Khong gui.`); process.exit(2); }
+    if (n === null) { throw loi(2, 'khong thay dong gia tin dung (mo bang chon model truoc). Sua video va Agent mode KHONG bao gia: dung lai, hoi nguoi dung.'); }
+    if (n > max) { throw loi(2, `Flow bao ${n} tin dung, vuot muc cho phep ${max}. Khong gui.`); }
     console.log(`OK: ${n} tin dung (cho phep toi ${max})`);
   } else if (cmd === 'download') {
     const dir = path.resolve(args[0] || '.');
@@ -87,22 +94,22 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
     await send('Page.enable');
     const card = video ? `[...document.querySelectorAll('video')].filter(${VIS})[${idx}]` : `${RESULTS}[${idx}]`;
     const box = await js(`(()=>{const e=${card};if(!e)return null;e.scrollIntoView({block:'nearest'});const q=e.getBoundingClientRect();return {l:q.left,r:q.right,t:q.top,b:q.bottom}})()`);
-    if (!box) throw new Error('Không thấy kết quả thứ ' + idx);
+    if (!box) throw loi(3, 'Không thấy kết quả thứ ' + idx);
     await mouse((box.l + box.r) / 2, (box.t + box.b) / 2, false); // rê chuột lên thẻ để hiện nút
     await sleep(1500);
     const more = `${MORE}.find(b=>{const q=b.getBoundingClientRect();const r=${JSON.stringify(box)};return q.x>=r.l-4&&q.right<=r.r+4&&q.y>=r.t-4&&q.bottom<=r.b+4})`;
     if (!(await tap(more))) {
       const nut = await js(`[...document.querySelectorAll('button[aria-label]')].filter(${VIS}).map(b=>b.getAttribute('aria-label')).slice(0,30)`);
-      throw new Error('Không thấy nút "Tuỳ chọn khác" trên thẻ. Các nút có nhãn đang hiện: ' + JSON.stringify(nut));
+      throw loi(3, 'Không thấy nút "Tuỳ chọn khác" trên thẻ. Các nút có nhãn đang hiện: ' + JSON.stringify(nut));
     }
     await sleep(1200);
-    if (!(await tap(byText('[role=menuitem]', '(tải xuống|download)$'), false))) { const m = await menuText(); await esc(); throw new Error(m.length ? 'Menu không có "Tải xuống", Flow đang có: ' + JSON.stringify(m) : 'Menu không mở ra'); }
+    if (!(await tap(byText('[role=menuitem]', '(tải xuống|download)$'), false))) { const m = await menuText(); await esc(); throw loi(3, m.length ? 'Menu không có "Tải xuống", Flow đang có: ' + JSON.stringify(m) : 'Menu không mở ra'); }
     await sleep(2000);
     const items = await menuText();
     const free = items.filter((t) => !/tín dụng|credit/i.test(t));
     const want = video ? [/gốc|original/i] : [/\b4K\b/, /\b2K\b/, /\b1K\b/];
     const label = want.map((re) => free.find((t) => re.test(t))).find(Boolean);
-    if (!label) { await esc(); throw new Error('Menu không có mức tải miễn phí phù hợp: ' + JSON.stringify(items)); }
+    if (!label) { await esc(); throw loi(3, 'Menu không có mức tải miễn phí phù hợp: ' + JSON.stringify(items)); }
     await tap(byText('[role=menuitem]', '^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
     // chờ tệp tải xong: bản nâng cấp 2K/4K được dựng lúc bấm, có khi mất vài phút
     const t0 = Date.now();
@@ -124,4 +131,8 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
     console.log('Lenh: status | credit | eval | shot | key | type | click | tap | download (xem dau tep)');
   }
   ws.close();
-})().catch((e) => { console.error('LOI:', e.message); process.exit(1); });
+})().catch((e) => {
+  const coThe = daBam && ['click', 'tap', 'key'].includes(cmd);
+  console.error(`LOI: ${e.message} (da ton tin dung: ${coThe ? 'co the, xem thu vien Flow truoc khi gui lai' : 'khong'})`);
+  process.exit(e.ma || 1);
+});

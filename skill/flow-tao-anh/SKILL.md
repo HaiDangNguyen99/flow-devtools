@@ -37,4 +37,6 @@ description: Tạo ảnh và clip trên Google Flow (Nano Banana, Veo) bằng Ch
 - Nghỉ 3-8 giây giữa các thao tác, ít nhất 15 giây giữa các lần mở trang.
 - Gặp captcha: dừng, báo người dùng, không tự giải.
 - Thẻ "nhận thấy có hoạt động bất thường" là lỗi phía Flow: nghỉ 10 phút, không thử lại liên tục.
+- Mã thoát `cdp.js`: 2 = chặn vì tín dụng (hỏi người dùng), 3 = giao diện đổi (đọc danh sách nút, menu trong câu lỗi rồi sửa bộ chọn), 1 = lỗi khác.
+- **Không tự gửi lại lượt đã gửi.** Lỗi ghi `da ton tin dung: co the`, hoặc lỗi xảy ra sau khi đã bấm gửi, thì mở thư viện dự án Flow xem kết quả đã có chưa trước. Có rồi thì tải về, không tạo lại.
 - Một cảnh hỏng 2 lần thì dừng và báo. Mỗi Chrome chỉ một việc chạy tại một lúc.

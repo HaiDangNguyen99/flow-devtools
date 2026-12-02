@@ -35,9 +35,7 @@ node scripts/cdp.js download tai-ve 0
 
 `credit` đọc giá Flow báo và báo lỗi (thoát mã 2) nếu giá trên 0. Đã duyệt tạo clip thì đặt mức trần: `node scripts/cdp.js credit --max-credits 10`. Sửa video và Agent mode của Flow không báo giá, nên `credit` không bảo vệ được hai việc đó.
 
-## Cần cả xưởng phim?
-
-Repo này cố ý gọn để học cách làm. Nếu bạn cần nhân vật dùng lại, giọng đọc, ghép phim, phụ đề và bảng điều khiển, xem [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp).
+Mã thoát của `cdp.js`: `0` xong, `1` lỗi khác (Chrome chưa mở, mất kết nối), `2` chặn vì tín dụng, `3` giao diện Flow khác dự kiến (câu báo lỗi liệt kê nút, menu đang hiện để sửa bộ chọn). Mỗi lỗi ghi `da ton tin dung: khong` hoặc `co the`.
 
 ## Chạy thử không tốn tín dụng
 
