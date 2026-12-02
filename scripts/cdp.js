@@ -11,6 +11,8 @@
 //                                           tải kết quả thứ N (0 = mới nhất) qua menu Tải xuống,
 //                                           ảnh lấy mức cao nhất (4K > 2K > 1K), clip lấy kích thước gốc;
 //                                           bỏ qua mục nào có chữ "tín dụng" hay "credit"
+// node cdp.js status                        kiểm tra phiên: đang ở trang nào, đã đăng nhập chưa, số dư tín dụng đọc được
+// node cdp.js credit [--max-credits N]      đọc giá Flow báo ("tốn N tín dụng"); N > mức cho phép (mặc định 0) thì báo LOI, thoát mã 2
 const fs = require('fs');
 const path = require('path');
 const PORT = process.env.CDP_PORT || 9500;
@@ -40,6 +42,7 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
   // Tọa độ giữa phần tử (cuộn vào tầm nhìn trước), null nếu không có
   const at = (el) => js(`(()=>{const b=${el};if(!b)return null;b.scrollIntoView({block:'nearest'});const q=b.getBoundingClientRect();return [q.x+q.width/2,q.y+q.height/2]})()`);
   const tap = async (el, press = true) => { const p = await at(el); if (p) await mouse(p[0], p[1], press); return !!p; };
+  const menuText = () => js(`[...document.querySelectorAll('[role=menuitem]')].filter(${VIS}).map(x=>(x.innerText||'').trim().replace(/\\s+/g,' '))`);
   const esc = () => send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 
   if (cmd === 'eval') {
@@ -64,6 +67,17 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
     const q = args[0];
     const el = q.startsWith('/') && q.endsWith('/') ? byText('button,[role=button],[role=menuitem],[role=option],[role=tab]', q.slice(1, -1)) : `document.querySelector(${JSON.stringify(q)})`;
     console.log((await tap(el)) ? 'da bam ' + q : 'LOI: khong thay ' + q);
+  } else if (cmd === 'status') {
+    const st = await js(`(()=>{const t=document.body.innerText.normalize('NFC');const c=t.match(/([\\d.,]+)\\s*(tín dụng|AI credits|credits)/i);return {url:location.href,dangNhap:!/\\/about|accounts\\.google/.test(location.href),soDu:c?c[0]:null}})()`);
+    console.log(st.dangNhap ? 'Da dang nhap: ' + st.url : 'CHUA dang nhap (dang o ' + st.url + '): tu dang nhap Google trong cua so Chrome nay');
+    console.log('So du tin dung: ' + (st.soDu || 'khong doc duoc tren trang nay (mo bang tai khoan/goi de xem)'));
+  } else if (cmd === 'credit') {
+    const i = args.indexOf('--max-credits');
+    const max = i >= 0 ? Number(args[i + 1]) : 0;
+    const n = await js(`(()=>{const m=document.body.innerText.normalize('NFC').match(/tốn\\s*([\\d.,]+)\\s*tín dụng|([\\d.,]+)\\s*credits?\\b/i);return m?Number((m[1]||m[2]).replace(/[.,]/g,'')):null})()`);
+    if (n === null) { console.error('LOI: khong thay dong gia tin dung (mo bang chon model truoc). Sua video va Agent mode KHONG bao gia: dung lai, hoi nguoi dung.'); process.exit(2); }
+    if (n > max) { console.error(`LOI: Flow bao ${n} tin dung, vuot muc cho phep ${max}. Khong gui.`); process.exit(2); }
+    console.log(`OK: ${n} tin dung (cho phep toi ${max})`);
   } else if (cmd === 'download') {
     const dir = path.resolve(args[0] || '.');
     const idx = Number(args[1] || 0);
@@ -77,20 +91,23 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
     await mouse((box.l + box.r) / 2, (box.t + box.b) / 2, false); // rê chuột lên thẻ để hiện nút
     await sleep(1500);
     const more = `${MORE}.find(b=>{const q=b.getBoundingClientRect();const r=${JSON.stringify(box)};return q.x>=r.l-4&&q.right<=r.r+4&&q.y>=r.t-4&&q.bottom<=r.b+4})`;
-    if (!(await tap(more))) throw new Error('Không thấy nút "Tuỳ chọn khác" trên thẻ (Flow đổi giao diện?)');
+    if (!(await tap(more))) {
+      const nut = await js(`[...document.querySelectorAll('button[aria-label]')].filter(${VIS}).map(b=>b.getAttribute('aria-label')).slice(0,30)`);
+      throw new Error('Không thấy nút "Tuỳ chọn khác" trên thẻ. Các nút có nhãn đang hiện: ' + JSON.stringify(nut));
+    }
     await sleep(1200);
-    if (!(await tap(byText('[role=menuitem]', '(tải xuống|download)$'), false))) { await esc(); throw new Error('Không thấy mục "Tải xuống"'); }
+    if (!(await tap(byText('[role=menuitem]', '(tải xuống|download)$'), false))) { const m = await menuText(); await esc(); throw new Error(m.length ? 'Menu không có "Tải xuống", Flow đang có: ' + JSON.stringify(m) : 'Menu không mở ra'); }
     await sleep(2000);
-    const items = await js(`[...document.querySelectorAll('[role=menuitem]')].filter(${VIS}).map(x=>(x.innerText||'').trim().replace(/\\s+/g,' '))`);
+    const items = await menuText();
     const free = items.filter((t) => !/tín dụng|credit/i.test(t));
     const want = video ? [/gốc|original/i] : [/\b4K\b/, /\b2K\b/, /\b1K\b/];
     const label = want.map((re) => free.find((t) => re.test(t))).find(Boolean);
     if (!label) { await esc(); throw new Error('Menu không có mức tải miễn phí phù hợp: ' + JSON.stringify(items)); }
     await tap(byText('[role=menuitem]', '^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
-    // chờ tệp tải xong (nâng 2K/4K có thể mất vài chục giây)
+    // chờ tệp tải xong: bản nâng cấp 2K/4K được dựng lúc bấm, có khi mất vài phút
     const t0 = Date.now();
     let name = '';
-    while (Date.now() - t0 < 180_000) {
+    while (Date.now() - t0 < 600_000) {
       for (const e of events.splice(0)) {
         if (e.method === 'Page.downloadWillBegin') name = e.params.suggestedFilename;
         if (e.method === 'Page.downloadProgress' && e.params.state === 'completed') {
@@ -102,9 +119,9 @@ const RESULTS = `[...document.querySelectorAll('img')].filter(i=>${VIS}(i)&&i.na
       }
       await sleep(500);
     }
-    throw new Error('Quá 3 phút chưa tải xong');
+    throw new Error('Quá 10 phút chưa tải xong');
   } else {
-    console.log('Lenh: eval | shot | key | type | click | tap | download (xem dau tep)');
+    console.log('Lenh: status | credit | eval | shot | key | type | click | tap | download (xem dau tep)');
   }
   ws.close();
 })().catch((e) => { console.error('LOI:', e.message); process.exit(1); });

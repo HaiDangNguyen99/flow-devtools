@@ -26,15 +26,23 @@ Nói với Claude: "tạo 2 ảnh 9:16 trên Flow: <mô tả>, tải về thư m
 Hoặc chạy script trực tiếp (Chrome đã mở, đang ở trang Flow):
 
 ```powershell
+node scripts/cdp.js status
 node scripts/cdp.js tap "/Dự án mới/"
 node scripts/cdp.js type "Một cô gái mặc áo sơ mi linen trắng đứng cạnh cửa sổ, ánh nắng sáng, ảnh dọc"
+node scripts/cdp.js credit
 node scripts/cdp.js download tai-ve 0
 ```
+
+`credit` đọc giá Flow báo và báo lỗi (thoát mã 2) nếu giá trên 0. Đã duyệt tạo clip thì đặt mức trần: `node scripts/cdp.js credit --max-credits 10`. Sửa video và Agent mode của Flow không báo giá, nên `credit` không bảo vệ được hai việc đó.
+
+## Cần cả xưởng phim?
+
+Repo này cố ý gọn để học cách làm. Nếu bạn cần nhân vật dùng lại, giọng đọc, ghép phim, phụ đề và bảng điều khiển, xem [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp).
 
 ## Chạy thử không tốn tín dụng
 
 1. Mở Chrome riêng, vào Flow, tạo dự án mới.
-2. Bảng model: chọn Hình ảnh, Nano Banana, 9:16, x1. Đọc dòng tín dụng: phải là 0.
+2. Bảng model: chọn Hình ảnh, Nano Banana, 9:16, x1. Chạy `node scripts/cdp.js credit`: phải báo `OK: 0 tin dung`.
 3. Gửi một prompt ngắn, chờ ảnh, chạy `node scripts/cdp.js download tai-ve 0`.
 4. Kiểm tệp tải về: kích thước lớn hơn ảnh xem trước 768x1376.
 
